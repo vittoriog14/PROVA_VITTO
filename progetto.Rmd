@@ -1,0 +1,321 @@
+---
+title: "DNA/RNA project module II - Analysis of DNA methylation data"
+author: "Valentina Benatti, Vera Bianco, Antonio Pilato, Vittorio Galletta, Leonardo Del Mastio, Giacomo Tassinari"
+date: "2026-06-19"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+rm(list=ls())
+
+if (!requireNamespace("BiocManager", quietly = TRUE)) {
+  install.packages("BiocManager")
+}
+
+BiocManager::install(c("minfi", "IlluminaHumanMethylation450kmanifest", "IlluminaHumanMethylation450kanno.ilmn12.hg19"), update = FALSE, ask = FALSE)
+
+install.packages(c("ggrepel", "qqman", "gplots", "factoextra"))
+
+library(minfi)
+library(IlluminaHumanMethylation450kmanifest)
+library(IlluminaHumanMethylation450kanno.ilmn12.hg19)
+library(factoextra)
+
+temp_dir <- tempdir()
+temp_file <- tempfile(tmpdir = temp_dir, fileext = ".zip")
+
+cloud_url <- "https://your-cloud-provider.com/path/to/project_archive.zip"
+download.file(cloud_url, destfile = temp_file, mode = "wb")
+unzip(temp_file, exdir = temp_dir)
+
+baseDir <- file.path(temp_dir, "Input_Data")
+load(file.path(temp_dir, "Illumina450Manifest_clean.RData"))
+
+targets <- read.metharray.sheet(baseDir)
+RGset <- read.metharray.exp(targets = targets)
+RGset
+
+
+```
+
+
+
+```{r}
+Red <- data.frame(getRed(RGset))
+dim(Red)
+head(Red)
+
+Green <- data.frame(getGreen(RGset))
+dim(Green)
+head(Green)
+
+
+```
+
+
+
+```{r}
+Red['67790505',]
+Green['67790505',]
+
+Type <- Illumina450Manifest_clean[
+  Illumina450Manifest_clean$AddressA_ID == 67790505 | Illumina450Manifest_clean$AddressB_ID == 67790505, 
+  'Infinium_Design_Type'
+]
+Type
+
+Color <- Illumina450Manifest_clean[
+  Illumina450Manifest_clean$AddressA_ID == 67790505 | Illumina450Manifest_clean$AddressB_ID == 67790505,
+  'Color_Channel'
+]
+Color
+
+data <- data.frame(
+  Red = as.numeric(Red['67790505', ]),
+  Green = as.numeric(Green['67790505', ]),
+  Type = Type,
+  Color = Color
+)
+
+row.names(data) <- colnames(Red)
+data
+```
+
+
+
+```{r}
+MSet.raw <- preprocessRaw(RGset)
+```
+
+
+
+```{r}
+qc <- getQC(MSet.raw)
+plotQC(qc)
+
+controlStripPlot(RGset, control="NEGATIVE")
+
+detP <- detectionP(RGset)
+failed <- detP>0.05
+summary(detP)
+head(failed)
+
+output <- apply(failed, 2, table)
+output
+```
+
+
+
+```{r}
+beta <- getBeta(MSet.raw)
+M <- getM(MSet.raw)
+beta_df <- data.frame(beta)
+
+beta_df_control <- beta_df[, targets$Group=='CTRL']
+print("Control group dimension: ")
+dim(beta_df_control)
+
+beta_df_disease <- beta_df[, targets$Group=='DIS']
+print("Diseased group dimension: ")
+dim(beta_df_disease)
+
+mean_of_beta_c <- apply(beta_df_control, 1, mean, na.rm=TRUE)
+mean_of_beta_d <- apply(beta_df_disease, 1, mean, na.rm=TRUE)
+
+density_control <- density(mean_of_beta_c, na.rm = TRUE)
+density_disease <- density(mean_of_beta_d, na.rm = TRUE)
+
+plot(density_control, col='blue', main = "Raw Beta Density by Group", xlab = "Beta values")
+lines(density_disease, col='red')
+legend("topright", legend = c("CTRL", "DIS"), col = c("blue", "red"), lty = 1)
+```
+
+
+
+```{r}
+dfI <- Illumina450Manifest_clean[Illumina450Manifest_clean$Infinium_Design_Type == "I", ]
+dfI <- droplevels(dfI)
+dfII <- Illumina450Manifest_clean[Illumina450Manifest_clean$Infinium_Design_Type == "II", ]
+dfII <- droplevels(dfII)
+
+preprocessQuantile_results <- preprocessQuantile(RGset)
+
+beta_I <- beta[rownames(beta) %in% dfI$IlmnID, ]
+beta_II <- beta[rownames(beta) %in% dfII$IlmnID, ]
+
+mean_of_beta_I <- apply(beta_I, 1, mean, na.rm = TRUE)
+mean_of_beta_II <- apply(beta_II, 1, mean, na.rm = TRUE)
+d_mean_of_beta_I <- density(mean_of_beta_I, na.rm = TRUE)
+d_mean_of_beta_II <- density(mean_of_beta_II, na.rm = TRUE)
+
+sd_of_beta_I <- apply(beta_I, 1, sd, na.rm = TRUE)
+sd_of_beta_II <- apply(beta_II, 1, sd, na.rm = TRUE)
+d_sd_of_beta_I <- density(sd_of_beta_I, na.rm = TRUE)
+d_sd_of_beta_II <- density(sd_of_beta_II, na.rm = TRUE)
+
+beta_preprocessQuantile <- getBeta(preprocessQuantile_results)
+
+beta_preprocessQuantile_I <- beta_preprocessQuantile[rownames(beta_preprocessQuantile) %in% dfI$IlmnID, ]
+beta_preprocessQuantile_II <- beta_preprocessQuantile[rownames(beta_preprocessQuantile) %in% dfII$IlmnID, ]
+
+mean_of_beta_preprocessQuantile_I <- apply(beta_preprocessQuantile_I, 1, mean, na.rm = TRUE)
+mean_of_beta_preprocessQuantile_II <- apply(beta_preprocessQuantile_II, 1, mean, na.rm = TRUE)
+d_mean_of_beta_preprocessQuantile_I <- density(mean_of_beta_preprocessQuantile_I, na.rm = TRUE)
+d_mean_of_beta_preprocessQuantile_II <- density(mean_of_beta_preprocessQuantile_II, na.rm = TRUE)
+
+sd_of_beta_preprocessQuantile_I <- apply(beta_preprocessQuantile_I, 1, sd, na.rm = TRUE)
+sd_of_beta_preprocessQuantile_II <- apply(beta_preprocessQuantile_II, 1, sd, na.rm = TRUE)
+d_sd_of_beta_preprocessQuantile_I <- density(sd_of_beta_preprocessQuantile_I, na.rm = TRUE)
+d_sd_of_beta_preprocessQuantile_II <- density(sd_of_beta_preprocessQuantile_II, na.rm = TRUE)
+
+targets$Group <- as.factor(targets$Group)
+
+palette(c("red", "blue"))
+par(mfrow = c(2, 3))
+
+plot(d_mean_of_beta_I, col = "darkgreen", main = "Raw Beta Mean", xlim = c(0, 1), ylim = c(0, 5))
+lines(d_mean_of_beta_II, col = "orange")
+legend("top", legend = c("Type I", "Type II"), col = c("darkgreen", "orange"), lty = 1, cex = 0.8)
+
+plot(d_sd_of_beta_I, col = "darkgreen", main = "Raw Beta SD", xlim = c(0, 0.6), ylim = c(0, 60))
+lines(d_sd_of_beta_II, col = "orange")
+legend("topright", legend = c("Type I", "Type II"), col = c("darkgreen", "orange"), lty = 1, cex = 0.8)
+
+boxplot(beta, col = targets$Group, main = "Boxplot of raw Beta values", las = 2, cex.axis = 0.4)
+legend("bottomleft", legend = levels(targets$Group), fill = palette(), cex = 0.8)
+
+plot(d_mean_of_beta_preprocessQuantile_I, col = "darkgreen", main = "Quantile Beta Mean", xlim = c(0, 1), ylim = c(0, 5))
+lines(d_mean_of_beta_preprocessQuantile_II, col = "orange")
+legend("top", legend = c("Type I", "Type II"), col = c("darkgreen", "orange"), lty = 1, cex = 0.8)
+
+plot(d_sd_of_beta_preprocessQuantile_I, col = "darkgreen", main = "Quantile Beta SD", xlim = c(0, 0.6), ylim = c(0, 60))
+lines(d_sd_of_beta_preprocessQuantile_II, col = "orange")
+legend("topright", legend = c("Type I", "Type II"), col = c("darkgreen", "orange"), lty = 1, cex = 0.8)
+
+boxplot(beta_preprocessQuantile, col = targets$Group, main = "Boxplot of normalized Beta values", las = 2, cex.axis = 0.8)
+legend("bottomleft", legend = levels(targets$Group), fill = palette(), cex = 0.8)
+
+par(mfrow = c(1, 1))
+```
+
+
+
+```{r}
+pca_results <- prcomp(t(beta_preprocessQuantile), scale = TRUE)
+
+fviz_eig(pca_results, addlabels = TRUE, xlab = 'Principal Component', ylab ='% of variance', barfill = "#0063A6", barcolor = "black")
+
+targets$Group <- as.factor(targets$Group)
+palette(c("#E50", "#008"))
+plot(pca_results$x[, 1], pca_results$x[, 2], cex = 1, pch = 19, col = targets$Group, xlab = "PC1", ylab = "PC2", xlim = c(-700, 700), ylim = c(-700, 700), main = 'PCA (Groups)')
+text(pca_results$x[, 1], pca_results$x[, 2], labels = rownames(pca_results$x), cex = 0.4, pos = 3)
+legend("bottomright", legend = levels(targets$Group), col = c(1, 2), pch = 19, cex = 1.0)
+
+targets$Sex <- as.factor(targets$Sex)
+palette(c("#C36", "#005556"))
+plot(pca_results$x[, 1], pca_results$x[, 2], cex = 1, pch = 19, col = targets$Sex, xlab = "PC1", ylab = "PC2", xlim = c(-700, 700), ylim = c(-700, 700), main = 'PCA (Sex)')
+text(pca_results$x[, 1], pca_results$x[, 2], labels = rownames(pca_results$x), cex = 0.4, pos = 3)
+legend("bottomright", legend = levels(targets$Sex), col = c(1:nlevels(targets$Sex)), pch = 19, cex = 1.0)
+
+targets$Slide <- as.factor(targets$Slide)
+palette(rainbow(length(levels(targets$Slide)))) 
+plot(pca_results$x[, 1], pca_results$x[, 2], cex = 1, pch = 19, col = as.numeric(targets$Slide), xlab = "PC1", ylab = "PC2", xlim = c(-700, 700), ylim = c(-700, 700), main = "PCA (Batch)")
+text(pca_results$x[, 1], pca_results$x[, 2], labels = rownames(pca_results$x), cex = 0.4, pos = 3)
+legend("bottomright", legend = levels(targets$Slide), col = 1:length(levels(targets$Slide)), pch = 19, cex = 1.0)
+```
+
+
+
+```{r}
+beta_preprocessQuantile_step9 <- beta_preprocessQuantile
+dim(beta_preprocessQuantile_step9)
+colnames(targets)
+
+targets$Group <- as.factor(targets$Group)
+table(targets$Group)
+
+stopifnot(ncol(beta_preprocessQuantile_step9) == nrow(targets))
+
+group_step9 <- targets$Group
+stopifnot(length(group_step9) == ncol(beta_preprocessQuantile_step9))
+
+beta_preprocessQuantile_step9_clean <- beta_preprocessQuantile_step9[
+  complete.cases(beta_preprocessQuantile_step9),
+]
+
+dim(beta_preprocessQuantile_step9_clean)
+
+dmp_preprocessQuantile <- dmpFinder(
+  beta_preprocessQuantile_step9_clean,
+  pheno = group_step9,
+  type = "categorical"
+)
+
+dmp_preprocessQuantile <- dmp_preprocessQuantile[
+  order(dmp_preprocessQuantile$pval),
+]
+
+dmp_preprocessQuantile$CpG <- rownames(dmp_preprocessQuantile)
+
+mean_beta_CTRL_step9 <- rowMeans(
+  beta_preprocessQuantile_step9_clean[, group_step9 == "CTRL", drop = FALSE],
+  na.rm = TRUE
+)
+
+mean_beta_DIS_step9 <- rowMeans(
+  beta_preprocessQuantile_step9_clean[, group_step9 == "DIS", drop = FALSE],
+  na.rm = TRUE
+)
+
+dmp_preprocessQuantile$mean_beta_CTRL <- mean_beta_CTRL_step9[
+  dmp_preprocessQuantile$CpG
+]
+
+dmp_preprocessQuantile$mean_beta_DIS <- mean_beta_DIS_step9[
+  dmp_preprocessQuantile$CpG
+]
+
+dmp_preprocessQuantile$deltaBeta <- 
+  dmp_preprocessQuantile$mean_beta_DIS -
+  dmp_preprocessQuantile$mean_beta_CTRL
+
+dmp_preprocessQuantile <- dmp_preprocessQuantile[
+  ,
+  c(
+    "CpG",
+    "mean_beta_CTRL",
+    "mean_beta_DIS",
+    "deltaBeta",
+    setdiff(
+      colnames(dmp_preprocessQuantile),
+      c("CpG", "mean_beta_CTRL", "mean_beta_DIS", "deltaBeta")
+    )
+  )
+]
+
+head(dmp_preprocessQuantile, 10)
+
+top20_dmp_preprocessQuantile <- head(dmp_preprocessQuantile, 20)
+top20_dmp_preprocessQuantile
+
+```
+
+
+
+```{r}
+dmp_preprocessQuantile$pval_Bonferroni <- p.adjust(dmp_preprocessQuantile$pval, method = "bonferroni")
+dmp_preprocessQuantile$pval_BH <- p.adjust(dmp_preprocessQuantile$pval, method = "BH")
+
+threshold <- 0.05
+
+sig_nominal <- sum(dmp_preprocessQuantile$pval < threshold)
+sig_bonferroni <- sum(dmp_preprocessQuantile$pval_Bonferroni < threshold)
+sig_BH <- sum(dmp_preprocessQuantile$pval_BH < threshold)
+
+cat("Significant probes (Nominal p-value < 0.05):", sig_nominal, "\n")
+cat("Significant probes (Bonferroni < 0.05):", sig_bonferroni, "\n")
+cat("Significant probes (BH/FDR < 0.05):", sig_BH, "\n")
+```
+
+
+
